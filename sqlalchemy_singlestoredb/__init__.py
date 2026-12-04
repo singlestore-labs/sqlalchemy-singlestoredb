@@ -57,7 +57,7 @@ array = base.array
 # default dialect
 dialect = base.dialect
 
-__version__ = '1.2.2'
+__version__ = '1.2.3'
 
 __all__ = (
     'BIGINT',
