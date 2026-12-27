@@ -926,6 +926,10 @@ class SingleStoreDBDialect(MySQLDialect):
 
     def on_connect(self) -> Optional[Callable[[Any], None]]:
         """Return a callable that will be executed on new connections."""
+        # SQLAlchemy 1.4 applies create_engine(isolation_level=...) through
+        # the parent dialect's on_connect hook; 2.x returns None here.
+        parent_on_connect = super().on_connect()
+
         def connect(dbapi_connection: Any) -> None:
             # Set connection charset
             cursor = dbapi_connection.cursor()
@@ -936,6 +940,8 @@ class SingleStoreDBDialect(MySQLDialect):
                 pass
             finally:
                 cursor.close()
+            if parent_on_connect is not None:
+                parent_on_connect(dbapi_connection)
 
         return connect
 

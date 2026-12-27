@@ -70,15 +70,43 @@ class TestIsolationLevel:
         conn.cursor.assert_not_called()
 
     def test_other_level_disables_autocommit(self) -> None:
-        conn = MagicMock(connection_params={'driver': 'mysql', 'host': 'h'})
+        # spec= keeps SQLAlchemy 1.4 from unwrapping a mock ``dbapi_connection``.
+        conn = MagicMock(spec=['autocommit', 'cursor', 'connection_params'])
+        conn.connection_params = {'driver': 'mysql', 'host': 'h'}
         SingleStoreDBDialect().set_isolation_level(conn, 'READ COMMITTED')
         conn.autocommit.assert_called_once_with(False)
         executed = [c.args[0] for c in conn.cursor.return_value.execute.call_args_list]
         assert executed[0] == 'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED'
 
 
+def _run_connect_hooks(dialect: SingleStoreDBDialect, conn: Any) -> None:
+    """Run the hooks ``create_engine`` runs on a new DB-API connection."""
+    on_connect = dialect.on_connect()
+    if on_connect is not None:
+        on_connect(conn)
+    # SQLAlchemy 2.x applies ``isolation_level`` in a separate built-in hook.
+    builtin = getattr(dialect, '_builtin_onconnect', None)
+    hook = builtin() if builtin is not None else None
+    if hook is not None:
+        hook(conn, None)
+
+
 class TestOnConnect:
     """The dialect must not replace the server's configured session state."""
+
+    def test_engine_isolation_level_is_applied(self) -> None:
+        # SQLAlchemy 1.4 applies create_engine(isolation_level=...) through
+        # the dialect's on_connect hook, so overriding it must keep that.
+        conn = MagicMock(spec=['autocommit', 'cursor', 'connection_params'])
+        conn.connection_params = {'driver': 'mysql', 'host': 'h'}
+        _run_connect_hooks(SingleStoreDBDialect(isolation_level='AUTOCOMMIT'), conn)
+        conn.autocommit.assert_called_once_with(True)
+
+    def test_no_isolation_level_leaves_autocommit_alone(self) -> None:
+        conn = MagicMock(spec=['autocommit', 'cursor', 'connection_params'])
+        conn.connection_params = {'driver': 'mysql', 'host': 'h'}
+        _run_connect_hooks(SingleStoreDBDialect(), conn)
+        conn.autocommit.assert_not_called()
 
     def test_on_connect_keeps_server_sql_mode(self) -> None:
         on_connect = SingleStoreDBDialect().on_connect()
@@ -115,11 +143,14 @@ class TestTransactions:
     """Live transaction semantics over the MySQL protocol."""
 
     def test_rollback_discards_changes(self, test_engine: Engine, tx_table: str) -> None:
+        # An explicit begin() works the same on SQLAlchemy 1.4 (which would
+        # otherwise autocommit the INSERT itself) and 2.x.
         with test_engine.connect() as conn:
+            trans = conn.begin()
             conn.execute(text(f'INSERT INTO {tx_table} VALUES (1)'))
             with test_engine.connect() as other:
                 assert _ids(other, tx_table) == []
-            conn.rollback()
+            trans.rollback()
         with test_engine.connect() as conn:
             assert _ids(conn, tx_table) == []
 
@@ -149,8 +180,9 @@ class TestTransactions:
                 assert _ids(other, tx_table) == [1]
         # The pooled connection is back in transactional mode afterwards.
         with test_engine.connect() as conn:
+            trans = conn.begin()
             conn.execute(text(f'INSERT INTO {tx_table} VALUES (2)'))
-            conn.rollback()
+            trans.rollback()
             assert _ids(conn, tx_table) == [1]
 
 
