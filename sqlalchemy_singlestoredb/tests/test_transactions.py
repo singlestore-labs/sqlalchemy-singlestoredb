@@ -40,6 +40,28 @@ class TestConnectArgs:
         assert params['autocommit'] is True
 
 
+class TestSqlMode:
+    """sql_mode defaults to TRADITIONAL and the URL can override it."""
+
+    def test_mysql_protocol_defaults_to_traditional(self) -> None:
+        params = _connect_params('singlestoredb://user:pw@db.example.com:3306/x')
+        assert params['sql_mode'] == 'TRADITIONAL'
+
+    def test_sql_mode_in_url_is_kept(self) -> None:
+        params = _connect_params(
+            'singlestoredb://user:pw@db.example.com:3306/x?sql_mode=ANSI_QUOTES',
+        )
+        assert params['sql_mode'] == 'ANSI_QUOTES'
+
+    @pytest.mark.parametrize('scheme', ['http', 'https'])
+    def test_http_data_api_sets_no_sql_mode(self, scheme: str) -> None:
+        # The Data API has no session, so the driver cannot apply sql_mode.
+        params = _connect_params(
+            f'singlestoredb+{scheme}://user:pw@db.example.com:9000/x',
+        )
+        assert 'sql_mode' not in params
+
+
 class TestIsolationLevel:
     """``isolation_level='AUTOCOMMIT'`` toggles the DB-API autocommit flag."""
 
@@ -92,7 +114,7 @@ def _run_connect_hooks(dialect: SingleStoreDBDialect, conn: Any) -> None:
 
 
 class TestOnConnect:
-    """The dialect must not replace the server's configured session state."""
+    """on_connect must not override the sql_mode passed to the driver."""
 
     def test_engine_isolation_level_is_applied(self) -> None:
         # SQLAlchemy 1.4 applies create_engine(isolation_level=...) through
@@ -186,14 +208,41 @@ class TestTransactions:
             assert _ids(conn, tx_table) == [1]
 
 
-def test_session_sql_mode_matches_server(test_engine: Engine) -> None:
+def _session_sql_mode(engine: Engine) -> str:
+    with engine.connect() as conn:
+        return conn.execute(text('SELECT @@SESSION.sql_mode')).scalar()
+
+
+def _traditional_sql_mode(engine: Engine) -> str:
+    raw = engine.raw_connection()
+    try:
+        cur = raw.cursor()
+        cur.execute("SET sql_mode = 'TRADITIONAL'")
+        cur.execute('SELECT @@SESSION.sql_mode')
+        mode = cur.fetchone()[0]
+        cur.close()
+    finally:
+        raw.invalidate()
+    return mode
+
+
+def test_session_sql_mode_defaults_to_traditional(test_engine: Engine) -> None:
     if _is_http(test_engine):
         pytest.skip('The HTTP Data API applies its own per-request sql_mode')
-    with test_engine.connect() as conn:
-        session, server = conn.execute(
-            text('SELECT @@SESSION.sql_mode, @@GLOBAL.sql_mode'),
-        ).one()
-    assert session == server
+    assert _session_sql_mode(test_engine) == _traditional_sql_mode(test_engine)
+
+
+def test_session_sql_mode_from_url(test_engine: Engine) -> None:
+    if _is_http(test_engine):
+        pytest.skip('The HTTP Data API applies its own per-request sql_mode')
+    engine = create_engine(
+        test_engine.url.update_query_dict({'sql_mode': 'ANSI_QUOTES'}),
+    )
+    try:
+        # SingleStore always keeps STRICT_ALL_TABLES in the session mode.
+        assert 'ANSI_QUOTES' in _session_sql_mode(engine).split(',')
+    finally:
+        engine.dispose()
 
 
 def test_engine_isolation_level_autocommit(test_engine: Engine) -> None:

@@ -660,11 +660,15 @@ class SingleStoreDBDialect(MySQLDialect):
         # still available through ``isolation_level='AUTOCOMMIT'`` or an
         # explicit ``autocommit`` URL / connect argument. The HTTP Data API
         # does not support transactions, so it keeps the driver default.
-        if (
-            _is_mysql_protocol(params) and
-            'autocommit' not in {k.lower() for k in url.query}
-        ):
-            params['autocommit'] = False
+        query = {k.lower() for k in url.query}
+        if _is_mysql_protocol(params):
+            if 'autocommit' not in query:
+                params['autocommit'] = False
+            # Keep the historical TRADITIONAL sql_mode unless the URL sets
+            # one (``?sql_mode=...``); the driver applies it on connect. The
+            # HTTP Data API has no session, so it cannot take a sql_mode.
+            if 'sql_mode' not in query:
+                params['sql_mode'] = 'TRADITIONAL'
         return [[], params]
 
     def _extract_error_code(self, exception: Exception) -> int:
