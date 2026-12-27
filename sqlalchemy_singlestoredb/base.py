@@ -541,10 +541,12 @@ def _is_mysql_protocol(params: Dict[str, Any]) -> bool:
 
 def render_as_string(url: URL) -> str:
     s = url.drivername + '://'
+    # safe='' so a / in the user or password is escaped too; left bare,
+    # it ends the authority and the rest is misread as host and port.
     if url.username is not None:
-        s += quote(url.username)
+        s += quote(url.username, safe='')
         if url.password is not None:
-            s += ':' + quote(str(url.password))
+            s += ':' + quote(str(url.password), safe='')
         s += '@'
     if url.host is not None:
         if ':' in url.host:

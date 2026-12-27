@@ -8,6 +8,14 @@ This document outlines features and improvements from each release.
    are for non-production testing and evaluation, and may include
    changes to the API.
 
+v1.2.3 - December 4, 2026
+-------------------------
+* Escape / in the user and password passed to singlestoredb (#25)
+
+v1.2.2 - November 13, 2026
+--------------------------
+* Fix vector type results (#10)
+
 v1.2.1 - January 28, 2026
 -------------------------
 * Add documentation, docstring examples, and tests
