@@ -74,3 +74,14 @@ SingleStoreDB-specific data types.
    VECTOR
    JSON
    PersistedColumn
+
+
+Full-Text Search
+----------------
+
+``MATCH ... AGAINST`` expressions for tables with a :class:`FullTextIndex`.
+
+.. autosummary::
+   :toctree: generated/
+
+   match

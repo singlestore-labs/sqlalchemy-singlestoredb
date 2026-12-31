@@ -12,6 +12,7 @@ from urllib.parse import quote
 from urllib.parse import quote_plus
 
 import sqlalchemy.sql.elements as se
+from sqlalchemy import exc
 from sqlalchemy import util
 from sqlalchemy.dialects.mysql.base import BIT  # noqa: F401
 from sqlalchemy.dialects.mysql.base import CHAR  # noqa: F401
@@ -217,6 +218,36 @@ class SingleStoreDBCompiler(MySQLCompiler):
                     has_params=has_params,
                 ),
             ),
+        )
+
+    def visit_match_op_binary(self, binary: Any, operator: Any, **kw: Any) -> str:
+        # The MySQL compiler adds IN BOOLEAN MODE by default, but SingleStoreDB
+        # rejects every search mode with a syntax error. Its search strings
+        # always take operators such as + and -, so boolean mode can be
+        # dropped. The other modes would change the results, so refuse them.
+        modifiers = getattr(binary, 'modifiers', {})
+        unsupported = [
+            mode for key, mode in (
+                ('mysql_natural_language', 'IN NATURAL LANGUAGE MODE'),
+                ('mysql_query_expansion', 'WITH QUERY EXPANSION'),
+            ) if modifiers.get(key)
+        ]
+        if unsupported:
+            raise exc.CompileError(
+                'SingleStoreDB does not support %s in MATCH ... AGAINST'
+                % ' or '.join(unsupported),
+            )
+        return 'MATCH (%s) AGAINST (%s)' % (
+            self.process(binary.left, **kw), self.process(binary.right, **kw),
+        )
+
+    def visit_singlestoredb_match(self, element: Any, **kw: Any) -> str:
+        if element.table is not None:
+            target = 'TABLE ' + self.preparer.format_table(element.table)
+        else:
+            target = ', '.join(self.process(c, **kw) for c in element.columns)
+        return 'MATCH (%s) AGAINST (%s)' % (
+            target, self.process(element.against, **kw),
         )
 
     def visit_primary_key_constraint(self, constraint: Any, **kw: Any) -> str:
