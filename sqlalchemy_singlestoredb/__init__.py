@@ -51,6 +51,7 @@ from .ddlelement import SortKey
 from .ddlelement import VectorKey
 from .dtypes import JSON
 from .dtypes import VECTOR
+from .fulltext import match
 
 array = base.array
 
@@ -108,4 +109,5 @@ __all__ = (
     'dialect',
     'insert',
     'Insert',
+    'match',
 )

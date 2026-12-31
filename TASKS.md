@@ -96,11 +96,13 @@ This document outlines the tasks needed to bring the SingleStoreDB SQLAlchemy di
   - [ ] Add JSON indexing support if available in SingleStore
 
 ### 2.4 Full-Text Search
-- [ ] **MATCH ... AGAINST support**
-  - [ ] Create `match()` construct for full-text search
-  - [ ] Implement `in_boolean_mode()` modifier
-  - [ ] Implement `in_natural_language_mode()` modifier
-  - [ ] Implement `with_query_expansion()` modifier
+- [x] **MATCH ... AGAINST support**
+  - [x] Create `match()` construct for full-text search (columns for version 1
+    indexes, `MATCH (TABLE ...)` for version 2 indexes)
+  - [x] Make `column.match()` compile without `IN BOOLEAN MODE`
+  - [x] Search modifiers: SingleStore has no search modes, and operators go in
+    the search string, so `in_boolean_mode()` is dropped and
+    `in_natural_language_mode()` / `with_query_expansion()` raise `CompileError`
   - [x] Add FULLTEXT index support in DDL
 
 ---

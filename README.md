@@ -10,7 +10,7 @@ you to use the SQLAlchemy APIs with the [SingleStoreDB](https://singlestore.com)
 - **Data distribution**: ShardKey for optimal data partitioning across nodes
 - **Query optimization**: SortKey for improved query performance
 - **Vector similarity search**: VectorKey for AI/ML similarity operations
-- **Full-text search**: FullTextIndex for text search capabilities
+- **Full-text search**: FullTextIndex for text search capabilities, and `match()` for `MATCH ... AGAINST` queries
 - **JSON array indexing**: MultiValueIndex for efficient JSON array queries
 - **Table types**: ColumnStore (analytical) and RowStore (transactional) with reference table support
 - **Wide table optimization**: ColumnGroup for tables with many columns
@@ -157,6 +157,38 @@ __table_args__ = {'singlestoredb_table_type': RowStore()}
 # Reference table - Replicated to all nodes for fast joins
 __table_args__ = {'singlestoredb_table_type': RowStore(reference=True)}
 ```
+
+### Full-Text Search
+
+Use `match()` with a `FullTextIndex` to run `MATCH ... AGAINST` queries:
+
+```python
+from sqlalchemy import Column, Integer, MetaData, String, Table, Text, select
+from sqlalchemy_singlestoredb import FullTextIndex, match
+
+metadata = MetaData()
+
+articles = Table(
+    'articles', metadata,
+    Column('id', Integer, primary_key=True),
+    Column('title', String(200)),
+    Column('body', Text),
+    singlestoredb_full_text_index=FullTextIndex('title', 'body', version=2),
+)
+
+# Version 2 indexes search the whole table: MATCH (TABLE articles) AGAINST (...)
+stmt = select(articles.c.id).where(
+    match(articles, against='title:database AND body:analytics'),
+)
+
+# Version 1 indexes search columns: MATCH (articles.title, articles.body) AGAINST (...)
+stmt = select(articles.c.id).where(
+    match(articles.c.title, articles.c.body, against='+database -mysql'),
+)
+```
+
+SingleStoreDB has no search modes such as `IN BOOLEAN MODE`; put operators
+like `+`, `-`, `AND` and `OR` in the search string instead.
 
 ## License
 
